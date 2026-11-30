@@ -656,7 +656,7 @@ class caldav_suite extends rcube_plugin
             $taskLists = count(array_filter($collections, fn($c) => $c->supportsTodos()));
 
             // Also test CardDAV
-            $cardClient = new \Slohmaier\CalDAVSuite\CardDAVClient($url, $username, $password);
+            $cardClient = new \Slohmaier\CalDAVSuite\CardDAVClient($url, $username, $password, $this->sessionBearerToken());
             $addressbooks = count($cardClient->discoverAddressbooks());
 
             $this->rc->output->command('plugin.caldav-test-result', [
@@ -857,7 +857,7 @@ class caldav_suite extends rcube_plugin
                 $username = $prefs['caldav_suite_username'] ?? '';
                 $password = $this->rc->decrypt($prefs['caldav_suite_password'] ?? '');
                 if (!empty($username) && $password !== false) {
-                    $client = new \Slohmaier\CalDAVSuite\CardDAVClient($prefs['caldav_suite_url'], $username, $password);
+                    $client = new \Slohmaier\CalDAVSuite\CardDAVClient($prefs['caldav_suite_url'], $username, $password, $this->sessionBearerToken());
                     foreach ($client->discoverAddressbooks() as $bookUrl => $book) {
                         $ids[] = 'caldav_' . md5($bookUrl);
                     }
@@ -892,7 +892,7 @@ class caldav_suite extends rcube_plugin
         }
 
         try {
-            $client = new \Slohmaier\CalDAVSuite\CardDAVClient($url, $username, $password);
+            $client = new \Slohmaier\CalDAVSuite\CardDAVClient($url, $username, $password, $this->sessionBearerToken());
             $books = $client->discoverAddressbooks();
             foreach ($books as $bookUrl => $book) {
                 $id = 'caldav_' . md5($bookUrl);
@@ -926,7 +926,7 @@ class caldav_suite extends rcube_plugin
         }
 
         try {
-            $client = new \Slohmaier\CalDAVSuite\CardDAVClient($url, $username, $password);
+            $client = new \Slohmaier\CalDAVSuite\CardDAVClient($url, $username, $password, $this->sessionBearerToken());
             $books = $client->discoverAddressbooks();
             foreach ($books as $bookUrl => $book) {
                 $id = 'caldav_' . md5($bookUrl);
@@ -946,14 +946,46 @@ class caldav_suite extends rcube_plugin
 
     // ---- Helpers ----
 
+    /**
+     * Access token from the roundcube OIDC session, if the user logged in
+     * via OAuth2. roundcube stores the IMAP authorization as "Bearer <token>"
+     * encrypted in the session. Null for classic password logins.
+     */
+    private function sessionBearerToken(): ?string
+    {
+        $pass = $this->rc->decrypt($_SESSION['password'] ?? '');
+        if (is_string($pass) && strpos($pass, 'Bearer ') === 0) {
+            return substr($pass, 7);
+        }
+
+        return null;
+    }
+
     private function get_caldav_client(): ?CalDAVClient
     {
         $prefs = $this->rc->user->get_prefs();
         $url = $prefs['caldav_suite_url'] ?? '';
+        if (empty($url)) {
+            $url = (string) $this->rc->config->get('caldav_suite_url', '');
+        }
+        if (empty($url)) {
+            return null;
+        }
+
+        // OIDC session: bearer token auth, no stored credentials needed
+        $bearer = $this->sessionBearerToken();
+        if ($bearer !== null) {
+            try {
+                return new CalDAVClient($url, '', '', $bearer);
+            } catch (\Exception $e) {
+                return null;
+            }
+        }
+
         $username = $prefs['caldav_suite_username'] ?? '';
         $password = $prefs['caldav_suite_password'] ?? '';
 
-        if (empty($url) || empty($username)) {
+        if (empty($username)) {
             return null;
         }
 
@@ -1321,13 +1353,16 @@ class caldav_suite extends rcube_plugin
         $username = $prefs['caldav_suite_username'] ?? '';
         $password = $prefs['caldav_suite_password'] ?? '';
         $decrypted = $this->rc->decrypt($password);
+        $bearer = $this->sessionBearerToken();
 
-        if (!empty($extraUrls) && $decrypted !== false) {
+        if (!empty($extraUrls)) {
             foreach (explode("\n", $extraUrls) as $url) {
                 $url = trim($url);
                 if (empty($url)) continue;
                 try {
-                    $clients[] = new CalDAVClient($url, $username, $decrypted);
+                    $clients[] = $bearer !== null
+                        ? new CalDAVClient($url, '', '', $bearer)
+                        : new CalDAVClient($url, $username, $decrypted);
                 } catch (\Exception $e) {
                     // skip broken URLs
                 }
