@@ -123,6 +123,13 @@ Go to **Settings → CalDAV Suite** in Roundcube and enter:
 The plugin discovers all calendars, task lists and address books automatically.
 (These settings are stored per Roundcube user, not in `config.inc.php`.)
 
+**IMAP login fallback** — if username and/or password are left empty, the plugin
+uses the credentials of the Roundcube IMAP login (decrypted from the session at
+runtime, never stored). This is the common case when the CalDAV server
+authenticates against the same account as the mailbox (e.g. Radicale verifying
+against IMAP), so users only need to fill in the server URL — and nothing at all
+if the URL is pre-provisioned by the administrator.
+
 **Location search** is configured under the same settings block:
 
 - **Provider** — Photon (default, no key), Nominatim, or Google Places (New).
