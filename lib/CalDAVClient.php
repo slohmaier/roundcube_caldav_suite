@@ -309,8 +309,57 @@ class CalDAVClient
     /**
      * Create or update a calendar object (event or task).
      */
+
+    /**
+     * Guard against SSRF and credential leakage (2026-12-03).
+     *
+     * Every object/collection URL that comes from the client is checked against
+     * the configured base: same scheme, host and port, and a path inside the
+     * base path. Otherwise sabre would fetch an arbitrary host -- and with
+     * CURLAUTH_BASIC set above, it would hand the stored CalDAV password to it.
+     */
+    private function assertInsideBase(string $url): void
+    {
+        if ($url === '') {
+            throw new \InvalidArgumentException('empty URL');
+        }
+        // Relative path: sabre resolves it against baseUri, which is fine.
+        $c = parse_url($url);
+        if ($c === false) {
+            throw new \InvalidArgumentException('unparsable URL');
+        }
+        if (str_starts_with($url, '//')) {
+            throw new \InvalidArgumentException('protocol-relative URL rejected');
+        }
+        if (empty($c['host']) && empty($c['scheme'])) {
+            return;
+        }
+        $b = parse_url($this->baseUrl);
+        if (!$b || empty($b['host']) || empty($c['host'])) {
+            throw new \InvalidArgumentException('unparsable URL');
+        }
+        $norm = static function (array $u): string {
+            $scheme = strtolower($u['scheme'] ?? 'http');
+            $port = (int) ($u['port'] ?? ($scheme === 'https' ? 443 : 80));
+            return $scheme . '://' . strtolower($u['host']) . ':' . $port;
+        };
+        if ($norm($b) !== $norm($c)) {
+            throw new \InvalidArgumentException('URL outside the configured CalDAV base');
+        }
+        $bp = rtrim($b['path'] ?? '/', '/');
+        $cp = $c['path'] ?? '/';
+        if ($bp !== '' && $cp !== $bp && !str_starts_with($cp, $bp . '/')) {
+            throw new \InvalidArgumentException('URL outside the configured CalDAV collection root');
+        }
+    }
+
     public function putObject(string $url, string $icalData, ?string $etag = null, bool $force = false): bool
     {
+        try {
+            $this->assertInsideBase($url);
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
         // Write access: on a stale ETag (412) retry once without If-Match
         // (e.g. when the browser still holds an old ETag after infinite scroll).
         $attempts = $force ? 1 : 2;
@@ -339,6 +388,11 @@ class CalDAVClient
      */
     public function getObject(string $url): ?\Sabre\VObject\Component\VCalendar
     {
+        try {
+            $this->assertInsideBase($url);
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
         $response = $this->client->request('GET', $url);
         if (!in_array($response['statusCode'], [200, 207]) || empty($response['body'])) {
             return null;
@@ -352,6 +406,15 @@ class CalDAVClient
      */
     public function deleteObject(string $url, ?string $etag = null): bool
     {
+        try {
+            try {
+            $this->assertInsideBase($url);
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
         $headers = [];
         if ($etag) {
             $headers['If-Match'] = '"' . trim($etag, '"') . '"';  // ETag gequotet (Radicale verlangt Quotes)
@@ -366,6 +429,11 @@ class CalDAVClient
      */
     public function createCollection(string $url, string $displayName, string $type = 'VEVENT'): bool
     {
+        try {
+            $this->assertInsideBase($url);
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
         $component = $type === 'VTODO' ? 'VTODO' : 'VEVENT';
         $body = '<?xml version="1.0" encoding="utf-8" ?>
 <C:mkcalendar xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">

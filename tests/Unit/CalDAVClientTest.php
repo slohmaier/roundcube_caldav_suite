@@ -18,4 +18,39 @@ class CalDAVClientTest extends TestCase
         $client = new CalDAVClient('https://example.com/dav/', 'user', 'pass');
         $this->assertInstanceOf(CalDAVClient::class, $client);
     }
+
+    /**
+     * SSRF-Guard (2026-12-03): Objekt-URLs vom Client duerfen die konfigurierte
+     * CalDAV-Basis nicht verlassen, sonst schickt sabre die gespeicherten
+     * Basic-Auth-Zugangsdaten an einen fremden Host.
+     */
+    public function testObjectUrlsOutsideTheBaseAreRejected(): void
+    {
+        $client = new CalDAVClient('https://example.com/dav/', 'user', 'pass');
+        $m = new \ReflectionMethod($client, 'assertInsideBase');
+        $m->setAccessible(true);
+
+        // erlaubt: relative Pfade und URLs innerhalb der Basis
+        foreach (['/dav/cal/x.ics', 'x.ics', 'https://example.com/dav/cal/x.ics'] as $ok) {
+            $m->invoke($client, $ok);
+            $this->addToAssertionCount(1);
+        }
+
+        // verboten: fremder Host/Port/Schema, Basis-Pfad-Escape, //host
+        foreach ([
+            'https://evil.example/dav/x.ics',
+            'http://example.com/dav/x.ics',          // Schema wechselt
+            'https://example.com:8443/dav/x.ics',    // Port wechselt
+            'https://example.com/other/x.ics',       // ausserhalb des Basis-Pfads
+            '//evil.example/dav/x.ics',
+            'https://example.com/davx/x.ics',
+        ] as $bad) {
+            try {
+                $m->invoke($client, $bad);
+                $this->fail('accepted URL outside the base: ' . $bad);
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
 }

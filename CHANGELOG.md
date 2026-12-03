@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+- **SSRF und Offenlegung der CalDAV-Zugangsdaten (2026-12-03):** Die
+  Plugin-Aktionen `caldav-event-save`, `-delete`, `-task-save`, `-task-delete`,
+  `-task-toggle`, `-itip-reply` uebernahmen Objekt- und Kalender-URLs aus dem
+  Request ungeprueft. Der sabre-Client holte damit beliebige Hosts ab und schickte
+  wegen `CURLAUTH_BASIC` die gespeicherten CalDAV-Zugangsdaten im
+  `Authorization`-Header mit (auch ueber 302-Redirects auf andere Hosts). Neu:
+  `CalDAVClient::assertInsideBase()` / `CardDAVClient::assertInsideBase()`
+  akzeptieren nur relative Pfade und URLs mit gleichem Schema, Host, Port und
+  einem Pfad innerhalb der konfigurierten Basis; sonst liefern die Methoden
+  `null`/`false` statt einer Anfrage. Test in `tests/Unit/CalDAVClientTest.php`.
+  Backups: `lib/CalDAVClient.php.bak-ssrf-20261203`,
+  `lib/CardDAVClient.php.bak-ssrf-20261203`.
+
 ## [1.1.0] - 2026-10-13
 
 First tagged release. The plugin has been developed and tested against Radicale,

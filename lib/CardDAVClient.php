@@ -179,8 +179,45 @@ class CardDAVClient
     /**
      * Create or update a contact.
      */
+
+    /** Same guard as CalDAVClient::assertInsideBase (SSRF / credential leak). */
+    private function assertInsideBase(string $url): void
+    {
+        if ($url === '') {
+            throw new \InvalidArgumentException('empty URL');
+        }
+        $c = parse_url($url);
+        if ($c === false) {
+            throw new \InvalidArgumentException('unparsable URL');
+        }
+        if (str_starts_with($url, '//')) {
+            throw new \InvalidArgumentException('protocol-relative URL rejected');
+        }
+        if (empty($c['host']) && empty($c['scheme'])) {
+            return;
+        }
+        $b = parse_url($this->baseUrl);
+        if (!$b || empty($b['host']) || empty($c['host'])) {
+            throw new \InvalidArgumentException('unparsable URL');
+        }
+        $norm = static function (array $u): string {
+            $scheme = strtolower($u['scheme'] ?? 'http');
+            $port = (int) ($u['port'] ?? ($scheme === 'https' ? 443 : 80));
+            return $scheme . '://' . strtolower($u['host']) . ':' . $port;
+        };
+        if ($norm($b) !== $norm($c)) {
+            throw new \InvalidArgumentException('URL outside the configured CardDAV base');
+        }
+        $bp = rtrim($b['path'] ?? '/', '/');
+        $cp = $c['path'] ?? '/';
+        if ($bp !== '' && $cp !== $bp && !str_starts_with($cp, $bp . '/')) {
+            throw new \InvalidArgumentException('URL outside the configured CardDAV collection root');
+        }
+    }
+
     public function putContact(string $url, string $vcardData, ?string $etag = null): bool
     {
+        $this->assertInsideBase($url);
         $headers = ['Content-Type' => 'text/vcard; charset=utf-8'];
         if ($etag) {
             $headers['If-Match'] = '"' . trim($etag, '"') . '"';  // ETag gequotet (Radicale verlangt Quotes)
@@ -195,6 +232,7 @@ class CardDAVClient
      */
     public function deleteContact(string $url, ?string $etag = null): bool
     {
+        $this->assertInsideBase($url);
         $headers = [];
         if ($etag) {
             $headers['If-Match'] = '"' . trim($etag, '"') . '"';  // ETag gequotet (Radicale verlangt Quotes)
