@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `null`/`false` statt einer Anfrage. Test in `tests/Unit/CalDAVClientTest.php`.
   Backups: `lib/CalDAVClient.php.bak-ssrf-20261203`,
   `lib/CardDAVClient.php.bak-ssrf-20261203`.
+- **Nachtrag Dot-Segmente (2026-12-04):** Die erste Fassung des Guards verglich
+  nur Schema/Host/Port und den Pfad-Prefix, sodass `.../test/../x` die Basis
+  innerhalb desselben Hosts verliess. `assertInsideBase()` lehnt jetzt jedes
+  `..`-Segment ab (auch `%2e%2e`), relative Pfade eingeschlossen.
 
 ## [1.1.0] - 2026-10-13
 

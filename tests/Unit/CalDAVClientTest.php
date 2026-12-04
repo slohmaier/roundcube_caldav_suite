@@ -53,4 +53,29 @@ class CalDAVClientTest extends TestCase
             }
         }
     }
+
+    /** Dot-Segmente duerfen die Basis nicht verlassen (Regression 2026-12-04). */
+    public function testDotSegmentsAreRejected(): void
+    {
+        $client = new CalDAVClient('http://radicale:5232/test/', 'user', 'pass');
+        $m = new \ReflectionMethod($client, 'assertInsideBase');
+        $m->setAccessible(true);
+
+        foreach ([
+            'http://radicale:5232/test/../x.ics',
+            'http://radicale:5232/test/%2e%2e/x.ics',
+            '/test/../x.ics',
+        ] as $bad) {
+            try {
+                $m->invoke($client, $bad);
+                $this->fail('accepted dot-segment URL: ' . $bad);
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        // normaler Pfad in der Basis bleibt erlaubt
+        $m->invoke($client, 'http://radicale:5232/test/cal/x.ics');
+        $this->addToAssertionCount(1);
+    }
 }

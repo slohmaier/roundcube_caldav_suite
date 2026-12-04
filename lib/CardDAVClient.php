@@ -190,6 +190,14 @@ class CardDAVClient
         if ($c === false) {
             throw new \InvalidArgumentException('unparsable URL');
         }
+        // Dot-Segmente wuerden die Pfadpruefung aushebeln (z.B. /test/../x),
+        // obwohl der Host stimmt. Nach dem Decodieren ablehnen.
+        $rawPath = rawurldecode($c['path'] ?? '/');
+        foreach (explode('/', $rawPath) as $seg) {
+            if ($seg === '..') {
+                throw new \InvalidArgumentException('dot-segment in URL rejected');
+            }
+        }
         if (str_starts_with($url, '//')) {
             throw new \InvalidArgumentException('protocol-relative URL rejected');
         }
