@@ -854,8 +854,7 @@ class caldav_suite extends rcube_plugin
         $ids = $_SESSION[$cacheKey] ?? [];
         if (empty($ids)) {
             try {
-                $username = $prefs['caldav_suite_username'] ?? '';
-                $password = $this->rc->decrypt($prefs['caldav_suite_password'] ?? '');
+                [$username, $password] = $this->resolve_credentials($prefs);
                 if (!empty($username) && $password !== false) {
                     $client = new \Slohmaier\CalDAVSuite\CardDAVClient($prefs['caldav_suite_url'], $username, $password);
                     foreach ($client->discoverAddressbooks() as $bookUrl => $book) {
@@ -885,8 +884,7 @@ class caldav_suite extends rcube_plugin
             return $args;
         }
 
-        $username = $prefs['caldav_suite_username'] ?? '';
-        $password = $this->rc->decrypt($prefs['caldav_suite_password'] ?? '');
+        [$username, $password] = $this->resolve_credentials($prefs);
         if (empty($username) || $password === false) {
             return $args;
         }
@@ -918,8 +916,7 @@ class caldav_suite extends rcube_plugin
 
         $prefs = $this->rc->user->get_prefs();
         $url = $prefs['caldav_suite_url'] ?? '';
-        $username = $prefs['caldav_suite_username'] ?? '';
-        $password = $this->rc->decrypt($prefs['caldav_suite_password'] ?? '');
+        [$username, $password] = $this->resolve_credentials($prefs);
 
         if (empty($url) || empty($username) || $password === false) {
             return $args;
@@ -946,24 +943,50 @@ class caldav_suite extends rcube_plugin
 
     // ---- Helpers ----
 
+    /**
+     * Resolve the CalDAV credentials from the user preferences, falling back
+     * to the Roundcube IMAP login credentials for any value left empty.
+     *
+     * Many CalDAV setups authenticate against the same account as the mail
+     * login (e.g. Radicale verifying against IMAP). In that case users should
+     * not have to enter (and re-enter on every password change) the same
+     * credentials twice, so an empty username or password means "same as the
+     * Roundcube login".
+     *
+     * @return array{0: string, 1: string|false} [username, plaintext password]
+     */
+    private function resolve_credentials(array $prefs): array
+    {
+        $username = $prefs['caldav_suite_username'] ?? '';
+        $password = $this->rc->decrypt($prefs['caldav_suite_password'] ?? '');
+
+        if ($username === '' || $password === '' || $password === false) {
+            $sessionUser = $_SESSION['username'] ?? '';
+            $sessionPassword = $this->rc->decrypt($_SESSION['password'] ?? '');
+
+            if ($username === '') {
+                $username = $sessionUser;
+            }
+            if (($password === '' || $password === false) && $sessionPassword !== false) {
+                $password = $sessionPassword;
+            }
+        }
+
+        return [$username, $password];
+    }
+
     private function get_caldav_client(): ?CalDAVClient
     {
         $prefs = $this->rc->user->get_prefs();
         $url = $prefs['caldav_suite_url'] ?? '';
-        $username = $prefs['caldav_suite_username'] ?? '';
-        $password = $prefs['caldav_suite_password'] ?? '';
+        [$username, $password] = $this->resolve_credentials($prefs);
 
-        if (empty($url) || empty($username)) {
-            return null;
-        }
-
-        $decrypted = $this->rc->decrypt($password);
-        if ($decrypted === false) {
+        if (empty($url) || empty($username) || empty($password) || $password === false) {
             return null;
         }
 
         try {
-            return new CalDAVClient($url, $username, $decrypted);
+            return new CalDAVClient($url, $username, $password);
         } catch (\Exception $e) {
             return null;
         }
@@ -1318,9 +1341,7 @@ class caldav_suite extends rcube_plugin
 
         $prefs = $this->rc->user->get_prefs();
         $extraUrls = $prefs['caldav_suite_extra_urls'] ?? '';
-        $username = $prefs['caldav_suite_username'] ?? '';
-        $password = $prefs['caldav_suite_password'] ?? '';
-        $decrypted = $this->rc->decrypt($password);
+        [$username, $decrypted] = $this->resolve_credentials($prefs);
 
         if (!empty($extraUrls) && $decrypted !== false) {
             foreach (explode("\n", $extraUrls) as $url) {
