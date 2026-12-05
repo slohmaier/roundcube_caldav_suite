@@ -10,19 +10,25 @@ class CardDAVClient
     private Client $client;
     private string $baseUrl;
 
-    public function __construct(string $baseUrl, string $username, string $password)
+    public function __construct(string $baseUrl, string $username, string $password, ?string $bearerToken = null)
     {
         $this->baseUrl = rtrim($baseUrl, '/');
-        $this->client = new Client([
-            'baseUri' => $this->baseUrl,
-            'userName' => $username,
-            'password' => $password,
-        ]);
-        // Force preemptive Basic auth: otherwise sabre does the 401->retry dance
-        // for every request, which breaks keep-alive reuse. With many collections
-        // over the Radicale WAN hairpin URL this leads to hundreds of new
-        // connections -> the router's hairpin NAT hangs -> 504.
-        $this->client->addCurlSetting(CURLOPT_HTTPAUTH, CURLAUTH_BASIC);
+        if ($bearerToken !== null) {
+            // OIDC bearer auth: BearerDAVClient injects the Authorization
+            // header in send(), no curl-level auth needed
+            $this->client = new BearerDAVClient(['baseUri' => $this->baseUrl], $bearerToken);
+        } else {
+            $this->client = new Client([
+                'baseUri' => $this->baseUrl,
+                'userName' => $username,
+                'password' => $password,
+            ]);
+            // Force preemptive Basic auth: otherwise sabre does the 401->retry dance
+            // for every request, which breaks keep-alive reuse. With many collections
+            // over the Radicale WAN hairpin URL this leads to hundreds of new
+            // connections -> the router's hairpin NAT hangs -> 504.
+            $this->client->addCurlSetting(CURLOPT_HTTPAUTH, CURLAUTH_BASIC);
+        }
     }
 
     /**
